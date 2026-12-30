@@ -15,6 +15,9 @@ class OrderConfigController extends Controller
     public function index(): void
     {
         $data['config'] = $this->orderConfigService->getConfig();
+        if (in_array($_GET['saved'] ?? null, ['0', '1'], true)) {
+            $data['saved'] = $_GET['saved'] === '1';
+        }
         $this->view('me/order-config', $data);
     }
 
@@ -23,14 +26,7 @@ class OrderConfigController extends Controller
     {
         $saved = $this->orderConfigService->saveConfig($_POST);
 
-        if ($saved) {
-            $this->successes[] = 'config_saved_successfully';
-        } else {
-            $this->errors[] = 'config_save_failed';
-        }
-
-        $data['config'] = $this->orderConfigService->getConfig();
-        $this->view('me/order-config', $data);
+        // A refresh must only read settings, never repeat a stale PUT.
+        header('Location: ' . ROOT . '/me/order-config?saved=' . (int) $saved, true, 303);
     }
 }
-

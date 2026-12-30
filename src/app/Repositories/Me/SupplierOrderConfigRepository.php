@@ -9,20 +9,23 @@ class SupplierOrderConfigRepository
         private ApiClient $apiClient
     ) {}
 
-    public function getOrderConfig(int $supplierId): array
+    public function getOrderConfig(int $supplierId): ?array
     {
         $response = $this->apiClient->get("/material-suppliers/{$supplierId}/order-config");
-        return $response['data'] ?? [
-            'min_order_value' => 0.00,
-            'currency_code'   => 'EUR',
-            'tiers'           => [],
-        ];
+        $config = $response['data'] ?? null;
+        if (empty($response['success']) || !is_array($config)
+            || !isset($config['min_order_value'], $config['currency_code'], $config['tiers'])) {
+            return null;
+        }
+
+        // A successful response from an earlier API may omit the new setting.
+        return $config + ['max_deliveries_per_order' => 1];
     }
 
     public function saveOrderConfig(int $supplierId, array $data): bool
     {
         $response = $this->apiClient->put("/material-suppliers/{$supplierId}/order-config", $data);
-        return isset($response['status']) && $response['status'] !== 'error';
+        return $response['success'] ?? false;
     }
 }
 
