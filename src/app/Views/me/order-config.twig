@@ -1,18 +1,54 @@
 {% extends "layouts/base.twig" %}
 
+{% block html_lang %}{{ translations.order_config_locale|default('en') }}{% endblock %}
 {% block title %}{{ translations.order_config_title ?? 'Konfiguracja zamówień' }}{% endblock %}
 
 {% block page_heading %}
     <div class="page-heading">
-        <h3>{{ translations.order_config_heading ?? 'Konfiguracja zamówień' }}</h3>
+        <h3>{{ translations.order_config_title ?? 'Konfiguracja zamówień' }}</h3>
         <p class="text-subtitle text-muted">{{ translations.order_config_subtitle ?? 'Minimalna wartość zamówienia i progi kosztów dostawy' }}</p>
     </div>
 {% endblock %}
 
 {% block content %}
 
-    {% include "page_components/alerts.twig" %}
+    {% if saved is defined %}
+        <script>history.replaceState(null, '', location.pathname);</script>
+        <div class="alert {{ saved ? 'alert-success' : 'alert-danger' }}" role="alert">
+            {{ saved ? translations.order_config_saved : translations.order_config_save_failed }}
+        </div>
+    {% endif %}
 
+    {% if config is null %}
+        <div class="alert alert-danger" role="alert">{{ translations.order_config_load_failed }}</div>
+        <a class="btn btn-outline-primary" href="{{ ROOT }}/me/order-config">{{ translations.order_config_retry }}</a>
+    {% else %}
+
+    <style>
+        @media (max-width: 767.98px) {
+            #orderConfigForm .card-header { flex-wrap: wrap; gap: .5rem; }
+            #tiersTable, #tiersTable tbody { display: block; border: 0; }
+            #tiersTable thead, #tiersTable .tier-label-preview { display: none; }
+            #tiersTable .tier-row {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: .5rem;
+                padding: .75rem 0;
+                border-width: 0 0 1px;
+            }
+            #tiersTable .tier-row td { padding: 0; border: 0; min-width: 0; }
+            #tiersTable .tier-row td:first-child, #tiersTable .tier-row td:nth-child(4) {
+                grid-column: 1 / -1;
+                text-align: left !important;
+            }
+            #tiersTable .input-group { flex-wrap: nowrap; }
+            #tiersTable .input-group .currency-label { display: none; }
+            #tiersTable .form-control { min-height: 42px; border-radius: .25rem; }
+        }
+        @media (max-width: 359.98px) {
+            #tiersTable .tier-row { grid-template-columns: minmax(0, 1fr); }
+        }
+    </style>
     <form method="POST" action="{{ ROOT }}/me/order-config" id="orderConfigForm">
 
         {# ── Sekcja: Minimalna wartość zamówienia ── #}
@@ -56,9 +92,21 @@
                         </label>
                         <select name="currency_code" id="currency_code" class="form-select" onchange="updateCurrencySymbol(this.value)">
                             {% set currencies = ['EUR', 'PLN', 'GBP', 'CHF', 'CZK'] %}
+                            {% if config.currency_code and config.currency_code not in currencies %}
+                                {% set currencies = currencies|merge([config.currency_code]) %}
+                            {% endif %}
                             {% for c in currencies %}
                                 <option value="{{ c }}" {% if (config.currency_code ?? 'EUR') == c %}selected{% endif %}>{{ c }}</option>
                             {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-5">
+                        <label class="form-label fw-semibold" for="max_deliveries_per_order">
+                            {{ translations.order_config_max_deliveries }}
+                        </label>
+                        <select name="max_deliveries_per_order" id="max_deliveries_per_order" class="form-select" required>
+                            <option value="1" {{ config.max_deliveries_per_order == 1 ? 'selected' }}>{{ translations.order_config_one_delivery }}</option>
+                            <option value="2" {{ config.max_deliveries_per_order == 2 ? 'selected' }}>{{ translations.order_config_two_deliveries }}</option>
                         </select>
                     </div>
                 </div>
@@ -85,7 +133,7 @@
                 {# Indeksujemy istniejące tiery po tier_order #}
                 {% set tiersMap = {} %}
                 {% for tier in (config.tiers ?? []) %}
-                    {% set tiersMap = tiersMap|merge({(tier.tier_order): tier}) %}
+                    {% set tiersMap = tiersMap|merge({('tier_' ~ tier.tier_order): tier}) %}
                 {% endfor %}
 
                 <div class="table-responsive">
@@ -101,12 +149,17 @@
                         </thead>
                         <tbody>
                             {% for i in 1..5 %}
-                                {% set tier = tiersMap[i] ?? null %}
+                                {% set tier = tiersMap['tier_' ~ i] ?? null %}
                                 <tr data-tier="{{ i }}" class="tier-row">
-                                    <td class="text-center fw-bold text-muted">{{ i }}</td>
+                                    <td class="text-center fw-bold text-muted">
+                                        <span class="d-md-none">#</span>{{ i }}
+                                        <span class="d-md-none currency-label">{{ config.currency_code }}</span>
+                                    </td>
                                     <td>
+                                        <label class="d-md-none small" for="tier_{{ i }}_min">{{ translations.order_config_tier_from }}</label>
                                         <div class="input-group input-group-sm">
                                             <input type="number"
+                                                   id="tier_{{ i }}_min"
                                                    name="tier_{{ i }}_min"
                                                    class="form-control tier-min"
                                                    min="0"
@@ -119,8 +172,10 @@
                                         </div>
                                     </td>
                                     <td>
+                                        <label class="d-md-none small" for="tier_{{ i }}_max">{{ translations.order_config_tier_to }}</label>
                                         <div class="input-group input-group-sm">
                                             <input type="number"
+                                                   id="tier_{{ i }}_max"
                                                    name="tier_{{ i }}_max"
                                                    class="form-control tier-max"
                                                    min="0"
@@ -132,8 +187,10 @@
                                         </div>
                                     </td>
                                     <td>
+                                        <label class="d-md-none small" for="tier_{{ i }}_fee">{{ translations.order_config_tier_fee }}</label>
                                         <div class="input-group input-group-sm">
                                             <input type="number"
+                                                   id="tier_{{ i }}_fee"
                                                    name="tier_{{ i }}_fee"
                                                    class="form-control tier-fee"
                                                    min="0"
@@ -183,10 +240,10 @@
         <div class="d-flex gap-2">
             <button type="submit" class="btn btn-primary">
                 <i class="bi bi-floppy me-1"></i>
-                {{ translations.save ?? 'Zapisz' }}
+                {{ translations.order_config_save ?? 'Zapisz' }}
             </button>
             <a href="{{ ROOT }}/me" class="btn btn-outline-secondary">
-                {{ translations.cancel ?? 'Anuluj' }}
+                {{ translations.order_config_cancel ?? 'Anuluj' }}
             </a>
         </div>
 
@@ -207,7 +264,11 @@
             input.addEventListener('input', function () {
                 const tierNum = parseInt(this.getAttribute('data-tier'));
                 const nextMin = document.querySelector(`.tier-min[data-tier="${tierNum + 1}"]`);
-                if (nextMin && !nextMin.readOnly) {
+                // Przy numeracji np. 1, 3 nie uzupełniaj pustego wiersza 2.
+                const following = [...document.querySelectorAll('.tier-fee')].find(
+                    field => Number(field.dataset.tier) > tierNum && field.value !== ''
+                );
+                if (nextMin && !nextMin.readOnly && (!following || Number(following.dataset.tier) === tierNum + 1)) {
                     nextMin.value = this.value;
                 }
                 renderTierBadges();
@@ -225,7 +286,7 @@
         function fmtAmt(v) {
             const n = parseFloat(v);
             if (isNaN(n)) return '—';
-            return new Intl.NumberFormat('pl-PL', {minimumFractionDigits: 0, maximumFractionDigits: 2}).format(n);
+            return new Intl.NumberFormat('{{ translations.order_config_locale|e('js') }}', {minimumFractionDigits: 0, maximumFractionDigits: 2}).format(n);
         }
 
         function renderTierBadges() {
@@ -253,7 +314,7 @@
                     label = `> ${fmtAmt(min)} ${currency}`;
                 }
 
-                const feeLabel = isFranco ? 'Gratuit' : `${fmtAmt(fee)} ${currency}`;
+                const feeLabel = isFranco ? '{{ translations.order_config_free|e('js') }}' : `${fmtAmt(fee)} ${currency}`;
 
                 const badge = document.createElement('div');
                 badge.className = `border rounded p-2 text-center ${isFranco ? 'border-success bg-success-subtle' : 'border-secondary bg-light'}`;
@@ -266,13 +327,14 @@
             }
 
             if (!container.children.length) {
-                container.innerHTML = '<span class="text-muted small">Brak zdefiniowanych progów</span>';
+                container.innerHTML = '<span class="text-muted small">{{ translations.order_config_empty|e('js') }}</span>';
             }
         }
 
         // Walidacja formularza przed submit
         document.getElementById('orderConfigForm').addEventListener('submit', function (e) {
-            let prevMax = null;
+            const ranges = [];
+            const changed = [...this.querySelectorAll('#tiersTable input')].some(input => input.value !== input.defaultValue);
             for (let i = 1; i <= 5; i++) {
                 const minEl = document.querySelector(`input[name="tier_${i}_min"]`);
                 const maxEl = document.querySelector(`input[name="tier_${i}_max"]`);
@@ -280,19 +342,27 @@
 
                 if (!feeEl || feeEl.value === '') continue;
 
-                const min = parseFloat(minEl?.value ?? 0);
+                const min = Number(minEl.value);
                 const max = maxEl?.value !== '' ? parseFloat(maxEl.value) : null;
                 const fee = parseFloat(feeEl.value);
 
                 if (max !== null && min >= max) {
                     e.preventDefault();
-                    alert(`Próg ${i}: wartość "Od" musi być mniejsza niż "Do".`);
+                    alert('{{ translations.order_config_bad_range|e('js') }}'.replace('%n%', i));
                     minEl.focus();
                     return;
                 }
+                const end = max ?? Infinity;
+                if (changed && ranges.some(range => min < range.end && end > range.min)) {
+                    e.preventDefault();
+                    alert('{{ translations.order_config_overlap|e('js') }}');
+                    minEl.focus();
+                    return;
+                }
+                ranges.push({min, end});
                 if (fee < 0) {
                     e.preventDefault();
-                    alert(`Próg ${i}: koszt dostawy nie może być ujemny.`);
+                    alert('{{ translations.order_config_bad_fee|e('js') }}'.replace('%n%', i));
                     feeEl.focus();
                     return;
                 }
@@ -302,6 +372,7 @@
         // Inicjalizacja podglądu
         renderTierBadges();
     </script>
+    {% endif %}
 
 {% endblock %}
 
